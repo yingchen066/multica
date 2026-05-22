@@ -10,6 +10,22 @@ export type AutopilotAssigneeType = "agent" | "squad";
 
 export type AutopilotTriggerKind = "schedule" | "webhook" | "api";
 
+// Precheck gates trigger dispatch behind a script whose exit code
+// decides whether the autopilot fires. "none" is the default (always
+// pass); "shell" runs a shell script server-side. Server policy
+// (MULTICA_ALLOW_SERVER_SHELL_PRECHECK) decides whether shell is
+// accepted at create time — see precheck_available below.
+export type AutopilotPrecheckKind = "none" | "shell";
+
+// Shape of precheck_config when kind="shell". The server clamps
+// timeout_ms against MULTICA_PRECHECK_MAX_TIMEOUT and stores the
+// post-clamp value, so the UI shows what will actually run.
+export interface ShellPrecheckConfig {
+  script: string;
+  timeout_ms?: number;
+  max_output_bytes?: number;
+}
+
 // `skipped` is emitted by the backend pre-flight admission check
 // (assignee runtime offline at dispatch time, MUL-1899). The frontend MUST
 // handle it explicitly — falling through to a generic case used to show
@@ -62,6 +78,26 @@ export interface AutopilotTrigger {
   last_fired_at: string | null;
   created_at: string;
   updated_at: string;
+  // Provider classifies webhook signing/dedupe convention. Optional
+  // because older servers (pre-#2774) don't return it; default to
+  // "generic" client-side. Always missing for non-webhook triggers.
+  provider?: string | null;
+  // Signing-secret state for webhook triggers. The secret itself is
+  // never sent over the wire; only these two derived signals are.
+  has_signing_secret?: boolean;
+  signing_secret_hint?: string | null;
+  // Precheck fields. Optional on the wire because older servers
+  // (pre-#108) don't emit them — the consumer defaults precheck_kind
+  // to "none" and precheck_config to {} in that case.
+  //
+  // precheck_available is the server's current policy gate for the
+  // configured kind. When false on a kind=shell trigger it means the
+  // server has MULTICA_ALLOW_SERVER_SHELL_PRECHECK off — the trigger
+  // exists but precheck dispatches will be skipped until policy is
+  // re-enabled. UI uses this to render a "disabled by server" warning.
+  precheck_kind?: AutopilotPrecheckKind;
+  precheck_config?: ShellPrecheckConfig | Record<string, unknown> | null;
+  precheck_available?: boolean;
 }
 
 export interface AutopilotRun {
@@ -105,11 +141,22 @@ export interface UpdateAutopilotRequest {
   issue_title_template?: string | null;
 }
 
+// PrecheckRequest is the optional sub-object on trigger create / update
+// bodies. Omit → no change (PATCH semantics on update, "none" default
+// on create). { kind: "none" } → explicitly clear back to default.
+// { kind: "shell", config: { script, ... } } → set / replace.
+export interface PrecheckRequest {
+  kind: AutopilotPrecheckKind;
+  config?: ShellPrecheckConfig | Record<string, unknown>;
+}
+
 export interface CreateAutopilotTriggerRequest {
   kind: AutopilotTriggerKind;
   cron_expression?: string;
   timezone?: string;
   label?: string;
+  provider?: string;
+  precheck?: PrecheckRequest;
 }
 
 export interface UpdateAutopilotTriggerRequest {
@@ -117,6 +164,7 @@ export interface UpdateAutopilotTriggerRequest {
   cron_expression?: string;
   timezone?: string;
   label?: string;
+  precheck?: PrecheckRequest;
 }
 
 export interface ListAutopilotsResponse {

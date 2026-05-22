@@ -341,5 +341,26 @@
   },
   "timezone_picker": {
     "search_placeholder": "搜索时区..."
+  },
+  "precheck": {
+    "section_title": "前置检查（可选）",
+    "section_hint": "触发器命中时先跑一段脚本，退出码为 0 才真正派发给智能体；否则记为 skipped。用来在没事可做时尽早短路，节省模型 token。",
+    "kind_label": "类型",
+    "kind_none": "无",
+    "kind_shell": "Shell 脚本",
+    "shell": {
+      "script_label": "脚本",
+      "script_placeholder": "#!/bin/sh\n# stdin: webhook 归一化后的 envelope JSON（schedule 触发为空）\n# stdout（exit 0 时）：成为本次运行的 trigger_payload，会一并喂给模型\ncurl -fsSL https://api.github.com/repos/foo/bar/pulls?state=open \\\n  | jq -e 'length > 0'",
+      "script_hint": "POSIX shell。stdin 来自上游（webhook envelope 或空）；exit 0 时 stdout 会传给智能体。",
+      "timeout_label": "超时（毫秒）",
+      "max_output_label": "输出上限（字节）",
+      "danger_title": "信任模型",
+      "danger_body": "脚本在 multica 服务进程中运行，可访问文件系统和网络。执行前会清空服务器环境变量，但服务运行账户能读到的本地文件仍可访问。把这段脚本视为你愿意 merge 进后端的代码。"
+    },
+    "unavailable_server": "服务器策略未开启 shell 前置检查（MULTICA_ALLOW_SERVER_SHELL_PRECHECK 未启用）。请联系管理员在 multica 服务侧开启，或将类型改为「无」。",
+    "unavailable_now": "该触发器配置了 shell 前置检查，但当前服务器策略已禁用。在策略重新开启前，每次派发都会被跳过。",
+    "errors": {
+      "script_required": "脚本不能为空"
+    }
   }
 }

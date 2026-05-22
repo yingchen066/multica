@@ -341,5 +341,26 @@
   },
   "timezone_picker": {
     "search_placeholder": "Search timezone..."
+  },
+  "precheck": {
+    "section_title": "Precheck (optional)",
+    "section_hint": "Run a script before the trigger fires. If it exits 0 the autopilot dispatches; otherwise the run is skipped. Use this to short-circuit cheaply when there's nothing to do — saves model tokens.",
+    "kind_label": "Kind",
+    "kind_none": "None",
+    "kind_shell": "Shell script",
+    "shell": {
+      "script_label": "Script",
+      "script_placeholder": "#!/bin/sh\n# stdin: webhook envelope JSON (empty for schedule triggers)\n# stdout (on exit 0): becomes the run's trigger_payload — feed findings here\ncurl -fsSL https://api.github.com/repos/foo/bar/pulls?state=open \\\n  | jq -e 'length > 0'",
+      "script_hint": "POSIX shell. stdin is piped in (webhook envelope or empty); stdout on exit 0 is forwarded to the agent.",
+      "timeout_label": "Timeout (ms)",
+      "max_output_label": "Max output (bytes)",
+      "danger_title": "Trust model",
+      "danger_body": "The script runs in the multica server process. It can read filesystem and reach the network. Server environment variables are scrubbed before execution, but anything on disk that the server user can read is reachable. Treat the script as code you'd merge into the backend."
+    },
+    "unavailable_server": "Shell prechecks are disabled by server policy (MULTICA_ALLOW_SERVER_SHELL_PRECHECK is not set). Ask your admin to enable it on the multica server, or pick kind: none.",
+    "unavailable_now": "This trigger is configured to use a shell precheck, but the server has shell prechecks disabled. Dispatches will be skipped until policy is re-enabled.",
+    "errors": {
+      "script_required": "Script is required"
+    }
   }
 }

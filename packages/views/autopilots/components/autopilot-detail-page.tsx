@@ -51,6 +51,13 @@ import {
   toCronExpression,
 } from "./trigger-config";
 import type { TriggerConfig } from "./trigger-config";
+import {
+  PrecheckConfigSection,
+  emptyPrecheckEditorValue,
+  precheckEditorValueToRequest,
+  validatePrecheckEditorValue,
+} from "./precheck-config";
+import type { PrecheckEditorValue } from "./precheck-config";
 import type { AutopilotExecutionMode, AutopilotRun, AutopilotTrigger } from "@multica/core/types";
 import type { AgentTask } from "@multica/core/types/agent";
 import { ReadonlyContent } from "../../editor";
@@ -355,6 +362,23 @@ function TriggerRow({ trigger, autopilotId }: { trigger: AutopilotTrigger; autop
               {t(($) => $.trigger_row.deprecated_badge)}
             </span>
           )}
+          {trigger.precheck_kind && trigger.precheck_kind !== "none" && (
+            <span
+              className={cn(
+                "text-xs px-1.5 py-0.5 rounded",
+                trigger.precheck_available === false
+                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  : "bg-muted",
+              )}
+              title={
+                trigger.precheck_available === false
+                  ? t(($) => $.precheck.unavailable_now)
+                  : undefined
+              }
+            >
+              {t(($) => $.precheck.kind_shell)}
+            </span>
+          )}
         </div>
         {trigger.cron_expression && (
           <div className="text-xs text-muted-foreground mt-0.5">
@@ -458,12 +482,25 @@ function AddTriggerDialog({
   const [kind, setKind] = useState<"schedule" | "webhook">("schedule");
   const [config, setConfig] = useState<TriggerConfig>(getDefaultTriggerConfig);
   const [label, setLabel] = useState("");
+  const [precheck, setPrecheck] = useState<PrecheckEditorValue>(emptyPrecheckEditorValue);
   const [submitting, setSubmitting] = useState(false);
+
+  // We don't currently expose a "is shell precheck available on this server"
+  // capability endpoint, so the dialog optimistically lets users opt in. The
+  // server validates at create time and returns a clear error toast if its
+  // policy gate (MULTICA_ALLOW_SERVER_SHELL_PRECHECK) is off.
+  const serverAllowsShell = true;
 
   const handleSubmit = async () => {
     if (submitting) return;
+    const precheckErr = validatePrecheckEditorValue(precheck);
+    if (precheckErr === "script_required") {
+      toast.error(t(($) => $.precheck.errors.script_required));
+      return;
+    }
     setSubmitting(true);
     try {
+      const precheckPayload = precheckEditorValueToRequest(precheck) ?? undefined;
       if (kind === "schedule") {
         const cronExpr = toCronExpression(config);
         if (!cronExpr.trim()) {
@@ -476,6 +513,7 @@ function AddTriggerDialog({
           cron_expression: cronExpr,
           timezone: config.timezone || undefined,
           label: label.trim() || undefined,
+          precheck: precheckPayload,
         });
         toast.success(t(($) => $.add_trigger_dialog.toast_added_schedule));
       } else {
@@ -483,6 +521,7 @@ function AddTriggerDialog({
           autopilotId,
           kind: "webhook",
           label: label.trim() || undefined,
+          precheck: precheckPayload,
         });
         toast.success(t(($) => $.add_trigger_dialog.toast_added_webhook));
       }
@@ -490,6 +529,7 @@ function AddTriggerDialog({
       setKind("schedule");
       setConfig(getDefaultTriggerConfig());
       setLabel("");
+      setPrecheck(emptyPrecheckEditorValue());
     } catch (err) {
       toast.error(
         err instanceof Error && err.message
@@ -560,6 +600,13 @@ function AddTriggerDialog({
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
+
+          <PrecheckConfigSection
+            value={precheck}
+            onChange={setPrecheck}
+            serverAllowsShell={serverAllowsShell}
+          />
+
           <div className="flex justify-end pt-1">
             <Button size="sm" onClick={handleSubmit} disabled={submitting}>
               {submitting
