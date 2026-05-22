@@ -609,3 +609,98 @@ export const EMPTY_USER: User = {
   created_at: "",
   updated_at: "",
 };
+
+// ---------------------------------------------------------------------------
+// Workflow schemas.
+//
+// node_type stays a lenient string (not z.enum) so a server adding a new node
+// kind ("gateway", "parallel") doesn't crash older clients — UI falls back
+// to the generic chip variant.
+// ---------------------------------------------------------------------------
+
+export const WorkflowNodeSchema = z.object({
+  id: z.string(),
+  workflow_id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  color: z.string(),
+  node_type: z.string(),
+  config: z.record(z.string(), z.unknown()).default({}),
+  position_x: z.number().default(0),
+  position_y: z.number().default(0),
+  created_at: z.string(),
+  updated_at: z.string(),
+}).loose();
+
+export const WorkflowEdgeSchema = z.object({
+  id: z.string(),
+  workflow_id: z.string(),
+  from_node_id: z.string(),
+  to_node_id: z.string(),
+  created_at: z.string(),
+}).loose();
+
+export const WorkflowSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string(),
+  name: z.string(),
+  description: z.string().nullable().default(null),
+  entry_node_id: z.string().nullable().default(null),
+  is_active: z.boolean().default(true),
+  created_at: z.string(),
+  updated_at: z.string(),
+  nodes: z.array(WorkflowNodeSchema).default([]),
+  edges: z.array(WorkflowEdgeSchema).default([]),
+}).loose();
+
+export const ListWorkflowsResponseSchema = z.object({
+  workflows: z.array(WorkflowSchema).default([]),
+  total: z.number().default(0),
+}).loose();
+
+export const WorkflowAutoBindRuleSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string(),
+  workflow_id: z.string(),
+  kind: z.string(),
+  target_id: z.string(),
+  created_at: z.string(),
+}).loose();
+
+export const ListWorkflowAutoBindRulesResponseSchema = z.object({
+  rules: z.array(WorkflowAutoBindRuleSchema).default([]),
+  total: z.number().default(0),
+}).loose();
+
+export const IssueWorkflowSummarySchema = z.object({
+  workflow_id: z.string(),
+  workflow_name: z.string(),
+  current_node: WorkflowNodeSchema.nullable().default(null),
+  allowed_next: z.array(WorkflowNodeSchema).default([]),
+  is_terminal: z.boolean().default(false),
+}).loose();
+
+// Used when the issue isn't bound to a workflow — server returns null.
+export const NullableIssueWorkflowSummarySchema = IssueWorkflowSummarySchema.nullable();
+
+export const EMPTY_WORKFLOW = {
+  id: "",
+  workspace_id: "",
+  name: "",
+  description: null,
+  entry_node_id: null,
+  is_active: true,
+  created_at: "",
+  updated_at: "",
+  nodes: [],
+  edges: [],
+};
+
+export const EMPTY_AUTO_BIND_RULE = {
+  id: "",
+  workspace_id: "",
+  workflow_id: "",
+  kind: "project" as const,
+  target_id: "",
+  created_at: "",
+};

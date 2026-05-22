@@ -56,6 +56,25 @@ export type { NotificationGroupKey, NotificationGroupValue, NotificationPreferen
 export type { Comment, CommentType, CommentAuthorType, Reaction } from "./comment";
 export type { Label, CreateLabelRequest, UpdateLabelRequest, ListLabelsResponse, IssueLabelsResponse } from "./label";
 export type {
+  Workflow,
+  WorkflowNode,
+  WorkflowEdge,
+  WorkflowNodeType,
+  WorkflowAutoBindKind,
+  WorkflowAutoBindRule,
+  WorkflowTransition,
+  IssueWorkflowSummary,
+  WorkflowNodeInput,
+  WorkflowEdgeInput,
+  CreateWorkflowRequest,
+  UpdateWorkflowRequest,
+  BindIssueWorkflowRequest,
+  TransitionIssueWorkflowRequest,
+  CreateAutoBindRuleRequest,
+  ListWorkflowsResponse,
+  ListAutoBindRulesResponse,
+} from "./workflow";
+export type {
   TimelineEntry,
   AssigneeFrequencyEntry,
 } from "./activity";

@@ -421,6 +421,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Put("/metadata/{key}", h.SetIssueMetadataKey)
 					r.Delete("/metadata/{key}", h.DeleteIssueMetadataKey)
 					r.Get("/pull-requests", h.ListPullRequestsForIssue)
+					r.Get("/workflow", h.GetIssueWorkflowSummary)
+					r.Post("/workflow", h.BindIssueWorkflow)
+					r.Patch("/workflow/node", h.TransitionIssueWorkflowNode)
+					r.Delete("/workflow", h.UnbindIssueWorkflow)
 				})
 			})
 
@@ -436,6 +440,23 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Put("/", h.UpdateLabel)
 					r.Delete("/", h.DeleteLabel)
 				})
+			})
+
+			// Workflows
+			r.Route("/api/workflows", func(r chi.Router) {
+				r.Get("/", h.ListWorkflows)
+				r.Post("/", h.CreateWorkflow)
+				r.Route("/{id}", func(r chi.Router) {
+					r.Get("/", h.GetWorkflow)
+					r.Put("/", h.UpdateWorkflow)
+					r.Delete("/", h.DeleteWorkflow)
+				})
+			})
+			// Workflow auto-bind rules
+			r.Route("/api/workflow-auto-bind", func(r chi.Router) {
+				r.Get("/", h.ListWorkflowAutoBindRules)
+				r.Post("/", h.CreateWorkflowAutoBindRule)
+				r.Delete("/{id}", h.DeleteWorkflowAutoBindRule)
 			})
 
 			// Projects

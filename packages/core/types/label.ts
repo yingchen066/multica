@@ -13,6 +13,13 @@ export interface Label {
   color: string;
   created_at: string;
   updated_at: string;
+  /**
+   * Workflow node this label mirrors, if any. Set by the server when a
+   * workflow node is created; the user-facing label API rejects edits to
+   * these rows. UI uses this to render a workflow chip variant.
+   */
+  workflow_node_id?: string | null;
+  is_system?: boolean;
 }
 
 export interface CreateLabelRequest {

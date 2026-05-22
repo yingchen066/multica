@@ -201,6 +201,15 @@ func (h *Handler) UpdateLabel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// System labels (mirror labels for workflow nodes) are managed by the
+	// workflow layer — block direct user edits so they can't drift from the
+	// owning node's name/color.
+	if existing, err := h.Queries.GetLabel(r.Context(), db.GetLabelParams{
+		ID: idUUID, WorkspaceID: wsUUID,
+	}); err == nil && existing.IsSystem {
+		writeError(w, http.StatusForbidden, "this label is managed by a workflow node and cannot be edited directly")
+		return
+	}
 	params := db.UpdateLabelParams{
 		ID:          idUUID,
 		WorkspaceID: wsUUID,
@@ -258,6 +267,14 @@ func (h *Handler) DeleteLabel(w http.ResponseWriter, r *http.Request) {
 	}
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
 	if !ok {
+		return
+	}
+	// System labels are owned by workflow nodes and only deleted via the
+	// workflow CRUD (ON DELETE CASCADE from workflow_node).
+	if existing, err := h.Queries.GetLabel(r.Context(), db.GetLabelParams{
+		ID: idUUID, WorkspaceID: wsUUID,
+	}); err == nil && existing.IsSystem {
+		writeError(w, http.StatusForbidden, "this label is managed by a workflow node and cannot be deleted directly")
 		return
 	}
 	// DeleteLabel is :one RETURNING id — ErrNoRows means the label wasn't in
@@ -351,15 +368,20 @@ func (h *Handler) AttachLabel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := h.Queries.GetLabel(r.Context(), db.GetLabelParams{
+	labelRow, err := h.Queries.GetLabel(r.Context(), db.GetLabelParams{
 		ID: labelID, WorkspaceID: issue.WorkspaceID,
-	}); err != nil {
+	})
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "label not found")
 			return
 		}
 		slog.Warn("GetLabel in AttachLabel failed", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to attach label")
+		return
+	}
+	if labelRow.IsSystem {
+		writeError(w, http.StatusForbidden, "this label is managed by a workflow node; use the workflow transition API")
 		return
 	}
 
@@ -371,6 +393,13 @@ func (h *Handler) AttachLabel(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("AttachLabelToIssue failed", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to attach label")
 		return
+	}
+	// Re-evaluate workflow auto-bind rules — a label-trigger rule may now match.
+	// Only runs if the issue isn't already bound; the helper short-circuits.
+	if state, err := h.Queries.GetIssueWorkflowState(r.Context(), db.GetIssueWorkflowStateParams{
+		ID: issue.ID, WorkspaceID: issue.WorkspaceID,
+	}); err == nil && !state.WorkflowID.Valid {
+		h.MaybeAutoBindIssue(r.Context(), issue, []pgtype.UUID{labelID}, "member", userID)
 	}
 
 	// Read the updated label list; on read failure, the attach is already
@@ -411,15 +440,20 @@ func (h *Handler) DetachLabel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := h.Queries.GetLabel(r.Context(), db.GetLabelParams{
+	labelRow, err := h.Queries.GetLabel(r.Context(), db.GetLabelParams{
 		ID: labelUUID, WorkspaceID: issue.WorkspaceID,
-	}); err != nil {
+	})
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "label not found")
 			return
 		}
 		slog.Warn("GetLabel in DetachLabel failed", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to detach label")
+		return
+	}
+	if labelRow.IsSystem {
+		writeError(w, http.StatusForbidden, "this label is managed by a workflow node; use the workflow transition API")
 		return
 	}
 

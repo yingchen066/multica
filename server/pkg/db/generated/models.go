@@ -355,6 +355,8 @@ type Issue struct {
 	FirstExecutedAt    pgtype.Timestamptz `json:"first_executed_at"`
 	StartDate          pgtype.Timestamptz `json:"start_date"`
 	Metadata           []byte             `json:"metadata"`
+	WorkflowID         pgtype.UUID        `json:"workflow_id"`
+	WorkflowNodeID     pgtype.UUID        `json:"workflow_node_id"`
 }
 
 type IssueDependency struct {
@@ -365,12 +367,14 @@ type IssueDependency struct {
 }
 
 type IssueLabel struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	Name        string             `json:"name"`
-	Color       string             `json:"color"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	Name           string             `json:"name"`
+	Color          string             `json:"color"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	WorkflowNodeID pgtype.UUID        `json:"workflow_node_id"`
+	IsSystem       bool               `json:"is_system"`
 }
 
 type IssuePullRequest struct {
@@ -626,6 +630,60 @@ type WebhookDelivery struct {
 	ReceivedAt             pgtype.Timestamptz `json:"received_at"`
 	LastAttemptAt          pgtype.Timestamptz `json:"last_attempt_at"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+}
+
+type Workflow struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Name        string             `json:"name"`
+	Description pgtype.Text        `json:"description"`
+	EntryNodeID pgtype.UUID        `json:"entry_node_id"`
+	IsActive    bool               `json:"is_active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WorkflowAutoBind struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	WorkflowID  pgtype.UUID        `json:"workflow_id"`
+	Kind        string             `json:"kind"`
+	TargetID    pgtype.UUID        `json:"target_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type WorkflowEdge struct {
+	ID         pgtype.UUID        `json:"id"`
+	WorkflowID pgtype.UUID        `json:"workflow_id"`
+	FromNodeID pgtype.UUID        `json:"from_node_id"`
+	ToNodeID   pgtype.UUID        `json:"to_node_id"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type WorkflowNode struct {
+	ID         pgtype.UUID        `json:"id"`
+	WorkflowID pgtype.UUID        `json:"workflow_id"`
+	Key        string             `json:"key"`
+	Name       string             `json:"name"`
+	Color      string             `json:"color"`
+	NodeType   string             `json:"node_type"`
+	Config     []byte             `json:"config"`
+	PositionX  int32              `json:"position_x"`
+	PositionY  int32              `json:"position_y"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WorkflowTransition struct {
+	ID         pgtype.UUID        `json:"id"`
+	IssueID    pgtype.UUID        `json:"issue_id"`
+	WorkflowID pgtype.UUID        `json:"workflow_id"`
+	FromNodeID pgtype.UUID        `json:"from_node_id"`
+	ToNodeID   pgtype.UUID        `json:"to_node_id"`
+	ActorType  string             `json:"actor_type"`
+	ActorID    pgtype.UUID        `json:"actor_id"`
+	Reason     pgtype.Text        `json:"reason"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type Workspace struct {

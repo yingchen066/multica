@@ -260,6 +260,33 @@ export function useRealtimeSync(
           qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
         }
       },
+      workflow: () => {
+        // workflow:created/updated/deleted — refresh the workflow list and any
+        // open detail, plus labels (mirror labels track node lifecycle) and
+        // issues (denormalized label snapshots).
+        const wsId = getCurrentWsId();
+        if (wsId) {
+          qc.invalidateQueries({ queryKey: ["workflows", wsId] });
+          qc.invalidateQueries({ queryKey: ["labels", wsId] });
+          qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+        }
+      },
+      issue_workflow: () => {
+        // issue_workflow:changed — refresh the issue's workflow summary,
+        // labels snapshot, and the list/board so the moved chip appears.
+        const wsId = getCurrentWsId();
+        if (wsId) {
+          qc.invalidateQueries({ queryKey: ["workflows", wsId] });
+          qc.invalidateQueries({ queryKey: ["labels", wsId] });
+          qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+        }
+      },
+      workflow_auto_bind: () => {
+        const wsId = getCurrentWsId();
+        if (wsId) {
+          qc.invalidateQueries({ queryKey: ["workflows", wsId] });
+        }
+      },
       pin: () => {
         const wsId = getCurrentWsId();
         const userId = authStore.getState().user?.id;

@@ -87,6 +87,13 @@ const (
 	EventLabelDeleted       = "label:deleted"
 	EventIssueLabelsChanged = "issue_labels:changed"
 
+	// Workflow events
+	EventWorkflowCreated        = "workflow:created"
+	EventWorkflowUpdated        = "workflow:updated"
+	EventWorkflowDeleted        = "workflow:deleted"
+	EventIssueWorkflowChanged   = "issue_workflow:changed"
+	EventWorkflowAutoBindChanged = "workflow_auto_bind:changed"
+
 	// Pin events
 	EventPinCreated   = "pin:created"
 	EventPinDeleted   = "pin:deleted"

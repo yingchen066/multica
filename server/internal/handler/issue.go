@@ -1934,6 +1934,10 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("issue created", append(logger.RequestAttrs(r), "issue_id", uuidToString(issue.ID), "title", issue.Title, "status", issue.Status, "workspace_id", workspaceID)...)
+	// Apply workflow auto-bind rules. Project trigger only on create (labels
+	// are attached after creation; the label-attach path re-evaluates then).
+	// Failures are logged inside; never block issue creation.
+	h.MaybeAutoBindIssue(r.Context(), issue, nil, creatorType, actualCreatorID)
 	h.publish(protocol.EventIssueCreated, workspaceID, creatorType, actualCreatorID, map[string]any{"issue": resp})
 	analyticsActorID := actualCreatorID
 	analyticsAgentID := ""

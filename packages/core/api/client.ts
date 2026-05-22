@@ -99,6 +99,16 @@ import type {
   Squad,
   SquadMember,
   SquadMemberStatusListResponse,
+  Workflow,
+  WorkflowAutoBindRule,
+  CreateWorkflowRequest,
+  UpdateWorkflowRequest,
+  BindIssueWorkflowRequest,
+  TransitionIssueWorkflowRequest,
+  CreateAutoBindRuleRequest,
+  IssueWorkflowSummary,
+  ListWorkflowsResponse,
+  ListAutoBindRulesResponse,
 } from "../types";
 import type { OnboardingCompletionPath } from "../onboarding/types";
 import type {
@@ -148,6 +158,13 @@ import {
   TimelineEntriesSchema,
   UserSchema,
   WebhookDeliveryResponseSchema,
+  WorkflowSchema,
+  ListWorkflowsResponseSchema,
+  ListWorkflowAutoBindRulesResponseSchema,
+  WorkflowAutoBindRuleSchema,
+  NullableIssueWorkflowSummarySchema,
+  EMPTY_WORKFLOW,
+  EMPTY_AUTO_BIND_RULE,
 } from "./schemas";
 
 /** Identifies the calling client to the server.
@@ -1547,6 +1564,127 @@ export class ApiClient {
     return this.fetch(`/api/issues/${issueId}/labels/${labelId}`, {
       method: "DELETE",
     });
+  }
+
+  // Workflows
+  async listWorkflows(): Promise<ListWorkflowsResponse> {
+    const raw = await this.fetch<unknown>(`/api/workflows`);
+    return parseWithFallback<ListWorkflowsResponse>(
+      raw,
+      ListWorkflowsResponseSchema,
+      { workflows: [], total: 0 },
+      { endpoint: "GET /api/workflows"},
+    );
+  }
+
+  async getWorkflow(id: string): Promise<Workflow> {
+    const raw = await this.fetch<unknown>(`/api/workflows/${id}`);
+    return parseWithFallback<Workflow>(
+      raw,
+      WorkflowSchema,
+      EMPTY_WORKFLOW,
+      { endpoint: "GET /api/workflows/:id"},
+    );
+  }
+
+  async createWorkflow(data: CreateWorkflowRequest): Promise<Workflow> {
+    const raw = await this.fetch<unknown>(`/api/workflows`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return parseWithFallback<Workflow>(
+      raw,
+      WorkflowSchema,
+      EMPTY_WORKFLOW,
+      { endpoint: "POST /api/workflows"},
+    );
+  }
+
+  async updateWorkflow(id: string, data: UpdateWorkflowRequest): Promise<Workflow> {
+    const raw = await this.fetch<unknown>(`/api/workflows/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    return parseWithFallback<Workflow>(
+      raw,
+      WorkflowSchema,
+      EMPTY_WORKFLOW,
+      { endpoint: "PUT /api/workflows/:id"},
+    );
+  }
+
+  async deleteWorkflow(id: string): Promise<void> {
+    await this.fetch(`/api/workflows/${id}`, { method: "DELETE" });
+  }
+
+  async listWorkflowAutoBindRules(): Promise<ListAutoBindRulesResponse> {
+    const raw = await this.fetch<unknown>(`/api/workflow-auto-bind`);
+    return parseWithFallback<ListAutoBindRulesResponse>(
+      raw,
+      ListWorkflowAutoBindRulesResponseSchema,
+      { rules: [], total: 0 },
+      { endpoint: "GET /api/workflow-auto-bind"},
+    );
+  }
+
+  async createWorkflowAutoBindRule(data: CreateAutoBindRuleRequest): Promise<WorkflowAutoBindRule> {
+    const raw = await this.fetch<unknown>(`/api/workflow-auto-bind`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return parseWithFallback<WorkflowAutoBindRule>(
+      raw,
+      WorkflowAutoBindRuleSchema,
+      EMPTY_AUTO_BIND_RULE,
+      { endpoint: "POST /api/workflow-auto-bind"},
+    );
+  }
+
+  async deleteWorkflowAutoBindRule(id: string): Promise<void> {
+    await this.fetch(`/api/workflow-auto-bind/${id}`, { method: "DELETE" });
+  }
+
+  async getIssueWorkflowSummary(issueId: string): Promise<IssueWorkflowSummary | null> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/workflow`);
+    return parseWithFallback<IssueWorkflowSummary | null>(
+      raw,
+      NullableIssueWorkflowSummarySchema,
+      null,
+      { endpoint: "GET /api/issues/:id/workflow"},
+    );
+  }
+
+  async bindIssueWorkflow(issueId: string, data: BindIssueWorkflowRequest): Promise<IssueWorkflowSummary | null> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/workflow`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return parseWithFallback<IssueWorkflowSummary | null>(
+      raw,
+      NullableIssueWorkflowSummarySchema,
+      null,
+      { endpoint: "POST /api/issues/:id/workflow"},
+    );
+  }
+
+  async transitionIssueWorkflowNode(
+    issueId: string,
+    data: TransitionIssueWorkflowRequest,
+  ): Promise<IssueWorkflowSummary | null> {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/workflow/node`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+    return parseWithFallback<IssueWorkflowSummary | null>(
+      raw,
+      NullableIssueWorkflowSummarySchema,
+      null,
+      { endpoint: "PATCH /api/issues/:id/workflow/node"},
+    );
+  }
+
+  async unbindIssueWorkflow(issueId: string): Promise<void> {
+    await this.fetch(`/api/issues/${issueId}/workflow`, { method: "DELETE" });
   }
 
   // Pins
