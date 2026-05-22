@@ -78,6 +78,24 @@ type AutopilotTriggerResponse struct {
 	LastFiredAt       *string `json:"last_fired_at"`
 	CreatedAt         string  `json:"created_at"`
 	UpdatedAt         string  `json:"updated_at"`
+	// PrecheckKind is the trigger-level precheck script kind. "none"
+	// (default) means the trigger fires unconditionally; "shell" means
+	// the precheck script must exit 0 for the autopilot to dispatch.
+	// See PrecheckConfig for the kind-specific shape.
+	PrecheckKind string `json:"precheck_kind"`
+	// PrecheckConfig is the kind-specific config payload. For shell
+	// kind: {script, timeout_ms, max_output_bytes}. Returned as-is from
+	// the DB column; the frontend's zod schema enforces shape.
+	// Always returned (even when kind=none, where it's `{}`) so the UI
+	// can distinguish "precheck disabled" from "precheck never
+	// configured" — both look like {} but the kind tells them apart.
+	PrecheckConfig json.RawMessage `json:"precheck_config"`
+	// PrecheckAvailable reflects whether the server policy permits the
+	// trigger's precheck kind right now. For kind=shell this is the
+	// MULTICA_ALLOW_SERVER_SHELL_PRECHECK gate; for kind=none it is
+	// always true. The UI uses this to render a "disabled by server"
+	// warning instead of silently failing on next dispatch.
+	PrecheckAvailable bool `json:"precheck_available"`
 }
 
 type AutopilotRunResponse struct {
@@ -126,19 +144,30 @@ func autopilotToResponse(a db.Autopilot) AutopilotResponse {
 }
 
 func (h *Handler) triggerToResponse(t db.AutopilotTrigger) AutopilotTriggerResponse {
+	precheckCfg := t.PrecheckConfig
+	if len(precheckCfg) == 0 {
+		precheckCfg = []byte("{}")
+	}
+	precheckKind := t.PrecheckKind
+	if precheckKind == "" {
+		precheckKind = "none"
+	}
 	resp := AutopilotTriggerResponse{
-		ID:             uuidToString(t.ID),
-		AutopilotID:    uuidToString(t.AutopilotID),
-		Kind:           t.Kind,
-		Enabled:        t.Enabled,
-		CronExpression: textToPtr(t.CronExpression),
-		Timezone:       textToPtr(t.Timezone),
-		NextRunAt:      timestampToPtr(t.NextRunAt),
-		WebhookToken:   textToPtr(t.WebhookToken),
-		Label:          textToPtr(t.Label),
-		LastFiredAt:    timestampToPtr(t.LastFiredAt),
-		CreatedAt:      timestampToString(t.CreatedAt),
-		UpdatedAt:      timestampToString(t.UpdatedAt),
+		ID:                uuidToString(t.ID),
+		AutopilotID:       uuidToString(t.AutopilotID),
+		Kind:              t.Kind,
+		Enabled:           t.Enabled,
+		CronExpression:    textToPtr(t.CronExpression),
+		Timezone:          textToPtr(t.Timezone),
+		NextRunAt:         timestampToPtr(t.NextRunAt),
+		WebhookToken:      textToPtr(t.WebhookToken),
+		Label:             textToPtr(t.Label),
+		LastFiredAt:       timestampToPtr(t.LastFiredAt),
+		CreatedAt:         timestampToString(t.CreatedAt),
+		UpdatedAt:         timestampToString(t.UpdatedAt),
+		PrecheckKind:      precheckKind,
+		PrecheckConfig:    json.RawMessage(precheckCfg),
+		PrecheckAvailable: h.precheckKindAvailable(precheckKind),
 	}
 	if t.Kind == "webhook" && t.WebhookToken.Valid && t.WebhookToken.String != "" {
 		path := webhookPathForToken(t.WebhookToken.String)
@@ -249,6 +278,14 @@ type CreateAutopilotTriggerRequest struct {
 	// Provider is currently only meaningful for kind=webhook. Allowed
 	// values: "generic" (default) or "github". Unset → "generic".
 	Provider *string `json:"provider"`
+	// Precheck is the optional trigger-level precheck config. Nil
+	// means "no precheck" (the trigger fires unconditionally). When
+	// kind="shell", the script's exit code decides whether the
+	// autopilot dispatches. See autopilot_precheck.go for the
+	// validation rules — including the MULTICA_ALLOW_SERVER_SHELL_PRECHECK
+	// policy gate that rejects shell kind at create time on locked-
+	// down deployments.
+	Precheck *PrecheckRequest `json:"precheck"`
 }
 
 // SetSigningSecretRequest is the body shape for PUT
@@ -269,6 +306,12 @@ type UpdateAutopilotTriggerRequest struct {
 	CronExpression *string `json:"cron_expression"`
 	Timezone       *string `json:"timezone"`
 	Label          *string `json:"label"`
+	// Precheck is the optional precheck config update. Nil → leave
+	// existing precheck alone (PATCH semantics). { kind: "none" } →
+	// explicitly clear back to default. { kind: "shell", config: ... }
+	// → replace the precheck. Validation is identical to create — see
+	// autopilot_precheck.go.
+	Precheck *PrecheckRequest `json:"precheck"`
 }
 
 // ── Handlers ────────────────────────────────────────────────────────────────
@@ -669,6 +712,12 @@ func (h *Handler) CreateAutopilotTrigger(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	precheckKind, precheckConfig, err := resolveTriggerPrecheck(h.cfg.Precheck, req.Precheck)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	// kind-specific normalization. Webhook triggers ignore cron/timezone/
 	// next_run_at — they're fired on demand.
 	var (
@@ -698,7 +747,7 @@ func (h *Handler) CreateAutopilotTrigger(w http.ResponseWriter, r *http.Request)
 		// entry (vanishingly unlikely with 256 bits but the retry keeps
 		// the failure mode obvious if RNG is degraded), we re-generate
 		// and re-INSERT — never UPDATE.
-		trigger, err := h.createWebhookTriggerWithMintedToken(r, ap.ID, ptrToText(req.Label), provider)
+		trigger, err := h.createWebhookTriggerWithMintedToken(r, ap.ID, ptrToText(req.Label), provider, precheckKind, precheckConfig)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to create trigger")
 			return
@@ -722,6 +771,8 @@ func (h *Handler) CreateAutopilotTrigger(w http.ResponseWriter, r *http.Request)
 		NextRunAt:      nextRunAt,
 		Label:          ptrToText(req.Label),
 		WebhookToken:   webhookToken,
+		PrecheckKind:   pgtype.Text{String: precheckKind, Valid: precheckKind != ""},
+		PrecheckConfig: precheckConfig,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create trigger")
@@ -750,6 +801,8 @@ func (h *Handler) createWebhookTriggerWithMintedToken(
 	autopilotID pgtype.UUID,
 	label pgtype.Text,
 	provider string,
+	precheckKind string,
+	precheckConfig []byte,
 ) (db.AutopilotTrigger, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		token, err := generateWebhookToken()
@@ -757,12 +810,14 @@ func (h *Handler) createWebhookTriggerWithMintedToken(
 			return db.AutopilotTrigger{}, err
 		}
 		trigger, err := h.Queries.CreateAutopilotTrigger(r.Context(), db.CreateAutopilotTriggerParams{
-			AutopilotID:  autopilotID,
-			Kind:         "webhook",
-			Enabled:      true,
-			Label:        label,
-			WebhookToken: pgtype.Text{String: token, Valid: true},
-			Provider:     pgtype.Text{String: provider, Valid: provider != ""},
+			AutopilotID:    autopilotID,
+			Kind:           "webhook",
+			Enabled:        true,
+			Label:          label,
+			WebhookToken:   pgtype.Text{String: token, Valid: true},
+			Provider:       pgtype.Text{String: provider, Valid: provider != ""},
+			PrecheckKind:   pgtype.Text{String: precheckKind, Valid: precheckKind != ""},
+			PrecheckConfig: precheckConfig,
 		})
 		if err == nil {
 			return trigger, nil
@@ -941,6 +996,30 @@ func (h *Handler) UpdateAutopilotTrigger(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update trigger")
 		return
+	}
+
+	// Precheck update lives in its own SQL statement so a PATCH that
+	// omits the precheck field never clobbers the existing value
+	// (recreated-by-default would be wildly surprising). Two writes
+	// instead of one is fine here: the precheck columns aren't tied
+	// into any row-level constraints UpdateAutopilotTrigger touches,
+	// and decoupling lets the create / update validators share one
+	// resolveTriggerPrecheck path.
+	if req.Precheck != nil {
+		precheckKind, precheckConfig, err := resolveTriggerPrecheck(h.cfg.Precheck, req.Precheck)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		trigger, err = h.Queries.SetAutopilotTriggerPrecheck(r.Context(), db.SetAutopilotTriggerPrecheckParams{
+			ID:             trigger.ID,
+			PrecheckKind:   precheckKind,
+			PrecheckConfig: precheckConfig,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to update trigger precheck")
+			return
+		}
 	}
 
 	resp := h.triggerToResponse(trigger)
