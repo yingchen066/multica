@@ -164,6 +164,8 @@ type AutopilotTrigger struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 	Provider       string             `json:"provider"`
 	SigningSecret  pgtype.Text        `json:"signing_secret"`
+	PrecheckKind   string             `json:"precheck_kind"`
+	PrecheckConfig []byte             `json:"precheck_config"`
 }
 
 type ChatMessage struct {

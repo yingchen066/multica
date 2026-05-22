@@ -62,22 +62,47 @@ SELECT * FROM autopilot_trigger
 WHERE id = $1;
 
 -- name: CreateAutopilotTrigger :one
+-- precheck_kind / precheck_config default to 'none' / '{}' at the column level
+-- (migration 108), so callers that don't opt into a precheck don't need to
+-- pass anything. The handler does the kind/shape validation; sqlc just stores
+-- what it's given.
 INSERT INTO autopilot_trigger (
     autopilot_id, kind, enabled, cron_expression, timezone,
-    next_run_at, webhook_token, label, provider
+    next_run_at, webhook_token, label, provider,
+    precheck_kind, precheck_config
 ) VALUES (
     $1, $2, $3, sqlc.narg('cron_expression'), sqlc.narg('timezone'),
     sqlc.narg('next_run_at'), sqlc.narg('webhook_token'), sqlc.narg('label'),
-    COALESCE(sqlc.narg('provider')::text, 'generic')
+    COALESCE(sqlc.narg('provider')::text, 'generic'),
+    COALESCE(sqlc.narg('precheck_kind')::text, 'none'),
+    COALESCE(sqlc.narg('precheck_config')::jsonb, '{}'::jsonb)
 ) RETURNING *;
 
 -- name: UpdateAutopilotTrigger :one
+-- precheck_kind / precheck_config use nullable args with a separate
+-- "clear-back-to-default" gate (see SetAutopilotTriggerPrecheck below) so a
+-- PATCH that omits the precheck fields doesn't accidentally clobber them.
 UPDATE autopilot_trigger SET
     enabled = COALESCE(sqlc.narg('enabled')::boolean, enabled),
     cron_expression = COALESCE(sqlc.narg('cron_expression'), cron_expression),
     timezone = COALESCE(sqlc.narg('timezone'), timezone),
     next_run_at = sqlc.narg('next_run_at'),
     label = COALESCE(sqlc.narg('label'), label),
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: SetAutopilotTriggerPrecheck :one
+-- Replaces both precheck_kind and precheck_config atomically. Lives as a
+-- dedicated query so the handler can validate the new shape once, write
+-- both fields in a single round-trip, and reject mid-update precheck_kind
+-- transitions that would leave the row in an inconsistent state (e.g. kind
+-- flipped to 'shell' but old empty config still there). Callers MUST set
+-- both args; passing precheck_kind='none' with a non-empty config is a
+-- handler-level error.
+UPDATE autopilot_trigger SET
+    precheck_kind = $2,
+    precheck_config = $3,
     updated_at = now()
 WHERE id = $1
 RETURNING *;

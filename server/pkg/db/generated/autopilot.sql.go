@@ -40,7 +40,7 @@ WHERE t.autopilot_id = a.id
   AND t.next_run_at IS NOT NULL
   AND t.next_run_at <= now()
   AND a.status = 'active'
-RETURNING t.id, t.autopilot_id, t.kind, t.enabled, t.cron_expression, t.timezone, t.next_run_at, t.webhook_token, t.label, t.last_fired_at, t.created_at, t.updated_at, t.provider, t.signing_secret, a.workspace_id AS autopilot_workspace_id
+RETURNING t.id, t.autopilot_id, t.kind, t.enabled, t.cron_expression, t.timezone, t.next_run_at, t.webhook_token, t.label, t.last_fired_at, t.created_at, t.updated_at, t.provider, t.signing_secret, t.precheck_kind, t.precheck_config, a.workspace_id AS autopilot_workspace_id
 `
 
 type ClaimDueScheduleTriggersRow struct {
@@ -58,6 +58,8 @@ type ClaimDueScheduleTriggersRow struct {
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 	Provider             string             `json:"provider"`
 	SigningSecret        pgtype.Text        `json:"signing_secret"`
+	PrecheckKind         string             `json:"precheck_kind"`
+	PrecheckConfig       []byte             `json:"precheck_config"`
 	AutopilotWorkspaceID pgtype.UUID        `json:"autopilot_workspace_id"`
 }
 
@@ -90,6 +92,8 @@ func (q *Queries) ClaimDueScheduleTriggers(ctx context.Context) ([]ClaimDueSched
 			&i.UpdatedAt,
 			&i.Provider,
 			&i.SigningSecret,
+			&i.PrecheckKind,
+			&i.PrecheckConfig,
 			&i.AutopilotWorkspaceID,
 		); err != nil {
 			return nil, err
@@ -278,12 +282,15 @@ func (q *Queries) CreateAutopilotTask(ctx context.Context, arg CreateAutopilotTa
 const createAutopilotTrigger = `-- name: CreateAutopilotTrigger :one
 INSERT INTO autopilot_trigger (
     autopilot_id, kind, enabled, cron_expression, timezone,
-    next_run_at, webhook_token, label, provider
+    next_run_at, webhook_token, label, provider,
+    precheck_kind, precheck_config
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8,
-    COALESCE($9::text, 'generic')
-) RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret
+    COALESCE($9::text, 'generic'),
+    COALESCE($10::text, 'none'),
+    COALESCE($11::jsonb, '{}'::jsonb)
+) RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config
 `
 
 type CreateAutopilotTriggerParams struct {
@@ -296,8 +303,14 @@ type CreateAutopilotTriggerParams struct {
 	WebhookToken   pgtype.Text        `json:"webhook_token"`
 	Label          pgtype.Text        `json:"label"`
 	Provider       pgtype.Text        `json:"provider"`
+	PrecheckKind   pgtype.Text        `json:"precheck_kind"`
+	PrecheckConfig []byte             `json:"precheck_config"`
 }
 
+// precheck_kind / precheck_config default to 'none' / '{}' at the column level
+// (migration 108), so callers that don't opt into a precheck don't need to
+// pass anything. The handler does the kind/shape validation; sqlc just stores
+// what it's given.
 func (q *Queries) CreateAutopilotTrigger(ctx context.Context, arg CreateAutopilotTriggerParams) (AutopilotTrigger, error) {
 	row := q.db.QueryRow(ctx, createAutopilotTrigger,
 		arg.AutopilotID,
@@ -309,6 +322,8 @@ func (q *Queries) CreateAutopilotTrigger(ctx context.Context, arg CreateAutopilo
 		arg.WebhookToken,
 		arg.Label,
 		arg.Provider,
+		arg.PrecheckKind,
+		arg.PrecheckConfig,
 	)
 	var i AutopilotTrigger
 	err := row.Scan(
@@ -326,6 +341,8 @@ func (q *Queries) CreateAutopilotTrigger(ctx context.Context, arg CreateAutopilo
 		&i.UpdatedAt,
 		&i.Provider,
 		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
 	)
 	return i, err
 }
@@ -483,7 +500,7 @@ func (q *Queries) GetAutopilotRunByIssue(ctx context.Context, issueID pgtype.UUI
 }
 
 const getAutopilotTrigger = `-- name: GetAutopilotTrigger :one
-SELECT id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret FROM autopilot_trigger
+SELECT id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config FROM autopilot_trigger
 WHERE id = $1
 `
 
@@ -505,12 +522,14 @@ func (q *Queries) GetAutopilotTrigger(ctx context.Context, id pgtype.UUID) (Auto
 		&i.UpdatedAt,
 		&i.Provider,
 		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
 	)
 	return i, err
 }
 
 const getWebhookTriggerByToken = `-- name: GetWebhookTriggerByToken :one
-SELECT t.id, t.autopilot_id, t.kind, t.enabled, t.cron_expression, t.timezone, t.next_run_at, t.webhook_token, t.label, t.last_fired_at, t.created_at, t.updated_at, t.provider, t.signing_secret, a.workspace_id AS autopilot_workspace_id
+SELECT t.id, t.autopilot_id, t.kind, t.enabled, t.cron_expression, t.timezone, t.next_run_at, t.webhook_token, t.label, t.last_fired_at, t.created_at, t.updated_at, t.provider, t.signing_secret, t.precheck_kind, t.precheck_config, a.workspace_id AS autopilot_workspace_id
 FROM autopilot_trigger t
 JOIN autopilot a ON a.id = t.autopilot_id
 WHERE t.kind = 'webhook'
@@ -532,6 +551,8 @@ type GetWebhookTriggerByTokenRow struct {
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 	Provider             string             `json:"provider"`
 	SigningSecret        pgtype.Text        `json:"signing_secret"`
+	PrecheckKind         string             `json:"precheck_kind"`
+	PrecheckConfig       []byte             `json:"precheck_config"`
 	AutopilotWorkspaceID pgtype.UUID        `json:"autopilot_workspace_id"`
 }
 
@@ -558,6 +579,8 @@ func (q *Queries) GetWebhookTriggerByToken(ctx context.Context, webhookToken pgt
 		&i.UpdatedAt,
 		&i.Provider,
 		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
 		&i.AutopilotWorkspaceID,
 	)
 	return i, err
@@ -613,7 +636,7 @@ func (q *Queries) ListAutopilotRuns(ctx context.Context, arg ListAutopilotRunsPa
 
 const listAutopilotTriggers = `-- name: ListAutopilotTriggers :many
 
-SELECT id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret FROM autopilot_trigger
+SELECT id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config FROM autopilot_trigger
 WHERE autopilot_id = $1
 ORDER BY created_at ASC
 `
@@ -645,6 +668,8 @@ func (q *Queries) ListAutopilotTriggers(ctx context.Context, autopilotID pgtype.
 			&i.UpdatedAt,
 			&i.Provider,
 			&i.SigningSecret,
+			&i.PrecheckKind,
+			&i.PrecheckConfig,
 		); err != nil {
 			return nil, err
 		}
@@ -710,7 +735,7 @@ func (q *Queries) ListAutopilots(ctx context.Context, arg ListAutopilotsParams) 
 
 const recoverLostTriggers = `-- name: RecoverLostTriggers :many
 
-SELECT t.id, t.autopilot_id, t.kind, t.enabled, t.cron_expression, t.timezone, t.next_run_at, t.webhook_token, t.label, t.last_fired_at, t.created_at, t.updated_at, t.provider, t.signing_secret, a.workspace_id AS autopilot_workspace_id
+SELECT t.id, t.autopilot_id, t.kind, t.enabled, t.cron_expression, t.timezone, t.next_run_at, t.webhook_token, t.label, t.last_fired_at, t.created_at, t.updated_at, t.provider, t.signing_secret, t.precheck_kind, t.precheck_config, a.workspace_id AS autopilot_workspace_id
 FROM autopilot_trigger t
 JOIN autopilot a ON t.autopilot_id = a.id
 WHERE t.kind = 'schedule'
@@ -735,6 +760,8 @@ type RecoverLostTriggersRow struct {
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 	Provider             string             `json:"provider"`
 	SigningSecret        pgtype.Text        `json:"signing_secret"`
+	PrecheckKind         string             `json:"precheck_kind"`
+	PrecheckConfig       []byte             `json:"precheck_config"`
 	AutopilotWorkspaceID pgtype.UUID        `json:"autopilot_workspace_id"`
 }
 
@@ -768,6 +795,8 @@ func (q *Queries) RecoverLostTriggers(ctx context.Context) ([]RecoverLostTrigger
 			&i.UpdatedAt,
 			&i.Provider,
 			&i.SigningSecret,
+			&i.PrecheckKind,
+			&i.PrecheckConfig,
 			&i.AutopilotWorkspaceID,
 		); err != nil {
 			return nil, err
@@ -786,7 +815,7 @@ SET webhook_token = $2,
     updated_at = now()
 WHERE id = $1
   AND kind = 'webhook'
-RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret
+RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config
 `
 
 type RotateAutopilotTriggerWebhookTokenParams struct {
@@ -815,6 +844,8 @@ func (q *Queries) RotateAutopilotTriggerWebhookToken(ctx context.Context, arg Ro
 		&i.UpdatedAt,
 		&i.Provider,
 		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
 	)
 	return i, err
 }
@@ -901,13 +932,59 @@ func (q *Queries) SelectAutopilotsExceedingFailureThreshold(ctx context.Context,
 	return items, nil
 }
 
+const setAutopilotTriggerPrecheck = `-- name: SetAutopilotTriggerPrecheck :one
+UPDATE autopilot_trigger SET
+    precheck_kind = $2,
+    precheck_config = $3,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config
+`
+
+type SetAutopilotTriggerPrecheckParams struct {
+	ID             pgtype.UUID `json:"id"`
+	PrecheckKind   string      `json:"precheck_kind"`
+	PrecheckConfig []byte      `json:"precheck_config"`
+}
+
+// Replaces both precheck_kind and precheck_config atomically. Lives as a
+// dedicated query so the handler can validate the new shape once, write
+// both fields in a single round-trip, and reject mid-update precheck_kind
+// transitions that would leave the row in an inconsistent state (e.g. kind
+// flipped to 'shell' but old empty config still there). Callers MUST set
+// both args; passing precheck_kind='none' with a non-empty config is a
+// handler-level error.
+func (q *Queries) SetAutopilotTriggerPrecheck(ctx context.Context, arg SetAutopilotTriggerPrecheckParams) (AutopilotTrigger, error) {
+	row := q.db.QueryRow(ctx, setAutopilotTriggerPrecheck, arg.ID, arg.PrecheckKind, arg.PrecheckConfig)
+	var i AutopilotTrigger
+	err := row.Scan(
+		&i.ID,
+		&i.AutopilotID,
+		&i.Kind,
+		&i.Enabled,
+		&i.CronExpression,
+		&i.Timezone,
+		&i.NextRunAt,
+		&i.WebhookToken,
+		&i.Label,
+		&i.LastFiredAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Provider,
+		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
+	)
+	return i, err
+}
+
 const setAutopilotTriggerSigningSecret = `-- name: SetAutopilotTriggerSigningSecret :one
 UPDATE autopilot_trigger
 SET signing_secret = $2,
     updated_at = now()
 WHERE id = $1
   AND kind = 'webhook'
-RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret
+RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config
 `
 
 type SetAutopilotTriggerSigningSecretParams struct {
@@ -938,6 +1015,8 @@ func (q *Queries) SetAutopilotTriggerSigningSecret(ctx context.Context, arg SetA
 		&i.UpdatedAt,
 		&i.Provider,
 		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
 	)
 	return i, err
 }
@@ -947,7 +1026,7 @@ UPDATE autopilot_trigger
 SET webhook_token = $2,
     updated_at = now()
 WHERE id = $1
-RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret
+RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config
 `
 
 type SetAutopilotTriggerWebhookTokenParams struct {
@@ -978,6 +1057,8 @@ func (q *Queries) SetAutopilotTriggerWebhookToken(ctx context.Context, arg SetAu
 		&i.UpdatedAt,
 		&i.Provider,
 		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
 	)
 	return i, err
 }
@@ -1325,7 +1406,7 @@ UPDATE autopilot_trigger SET
     label = COALESCE($6, label),
     updated_at = now()
 WHERE id = $1
-RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret
+RETURNING id, autopilot_id, kind, enabled, cron_expression, timezone, next_run_at, webhook_token, label, last_fired_at, created_at, updated_at, provider, signing_secret, precheck_kind, precheck_config
 `
 
 type UpdateAutopilotTriggerParams struct {
@@ -1337,6 +1418,9 @@ type UpdateAutopilotTriggerParams struct {
 	Label          pgtype.Text        `json:"label"`
 }
 
+// precheck_kind / precheck_config use nullable args with a separate
+// "clear-back-to-default" gate (see SetAutopilotTriggerPrecheck below) so a
+// PATCH that omits the precheck fields doesn't accidentally clobber them.
 func (q *Queries) UpdateAutopilotTrigger(ctx context.Context, arg UpdateAutopilotTriggerParams) (AutopilotTrigger, error) {
 	row := q.db.QueryRow(ctx, updateAutopilotTrigger,
 		arg.ID,
@@ -1362,6 +1446,8 @@ func (q *Queries) UpdateAutopilotTrigger(ctx context.Context, arg UpdateAutopilo
 		&i.UpdatedAt,
 		&i.Provider,
 		&i.SigningSecret,
+		&i.PrecheckKind,
+		&i.PrecheckConfig,
 	)
 	return i, err
 }
