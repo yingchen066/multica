@@ -1,0 +1,33 @@
+<view class="container issues">
+  <view class="issues__header">
+    <view>
+      <view class="issues__title">Issues</view>
+      <view class="muted issues__ws" bindtap="onSwitchWorkspace">
+        @{{slug || "no workspace"}} ›
+      </view>
+    </view>
+  </view>
+
+  <view tt:if="{{loading && !issues.length}}" class="spinner">Loading...</view>
+  <view tt:elif="{{error}}" class="empty">{{error}}</view>
+  <view tt:elif="{{!issues.length}}" class="empty">No issues yet.</view>
+
+  <view tt:else class="issues__list">
+    <view
+      tt:for="{{issues}}"
+      tt:key="id"
+      class="issues__item card"
+      bindtap="onOpen"
+      data-id="{{item.id}}"
+    >
+      <view class="issues__row">
+        <view class="status-dot" style="background-color: {{item.statusColor}}"></view>
+        <view class="issues__identifier muted">{{item.identifier || ""}}</view>
+        <view class="issues__status muted">{{item.statusLabel}}</view>
+      </view>
+      <view class="issues__name">{{item.title || "(untitled)"}}</view>
+    </view>
+  </view>
+
+  <view tt:if="{{loadingMore}}" class="spinner">Loading more...</view>
+</view>

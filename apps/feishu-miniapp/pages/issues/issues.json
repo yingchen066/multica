@@ -1,0 +1,5 @@
+{
+  "navigationBarTitleText": "Issues",
+  "enablePullDownRefresh": true,
+  "onReachBottomDistance": 80
+}

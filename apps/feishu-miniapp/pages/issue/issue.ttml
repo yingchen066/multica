@@ -1,0 +1,29 @@
+<view class="container">
+  <view tt:if="{{loading}}" class="spinner">Loading...</view>
+  <view tt:elif="{{error}}" class="empty">{{error}}</view>
+
+  <block tt:elif="{{issue}}">
+    <view class="issue__meta">
+      <view class="issue__identifier muted">{{issue.identifier}}</view>
+      <view class="issue__status-row">
+        <view class="status-dot" style="background-color: {{issue.statusColor}}"></view>
+        <view class="muted">{{issue.statusLabel}}</view>
+        <view tt:if="{{issue.priority && issue.priority !== 'none'}}" class="issue__priority muted">
+          • {{issue.priorityLabel}}
+        </view>
+      </view>
+    </view>
+
+    <view class="issue__title">{{issue.title || "(untitled)"}}</view>
+
+    <view tt:if="{{issue.description}}" class="card issue__desc">
+      <text>{{issue.description}}</text>
+    </view>
+    <view tt:else class="empty issue__no-desc">No description.</view>
+
+    <view class="issue__footer muted">
+      Created {{issue.createdLabel}}
+      <text tt:if="{{issue.updatedLabel}}"> • Updated {{issue.updatedLabel}}</text>
+    </view>
+  </block>
+</view>

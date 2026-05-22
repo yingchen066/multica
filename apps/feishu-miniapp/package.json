@@ -1,0 +1,9 @@
+{
+  "name": "@multica/feishu-miniapp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multica Feishu (Lark) mini program client",
+  "scripts": {
+    "dev": "echo 'Open this directory in Feishu Developer Tools (https://open.feishu.cn/document/uYjL24iN/uIzN4QjLychOA4iIvgDO) to develop and preview.'"
+  }
+}

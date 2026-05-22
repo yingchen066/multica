@@ -1,0 +1,57 @@
+<view class="container login">
+  <view class="login__header">
+    <view class="login__logo">M</view>
+    <view class="login__title">Sign in to Multica</view>
+    <view class="login__subtitle">
+      {{step === "email" ? "Enter your email and we'll send a verification code." : "We sent a 6-digit code to " + email + "."}}
+    </view>
+  </view>
+
+  <block tt:if="{{step === 'email'}}">
+    <view class="login__field">
+      <input
+        class="field"
+        type="text"
+        placeholder="you@example.com"
+        value="{{email}}"
+        bindinput="onEmailInput"
+        confirm-type="send"
+        bindconfirm="onSendCode"
+        disabled="{{submitting}}"
+      />
+      <view tt:if="{{error}}" class="error">{{error}}</view>
+    </view>
+    <view
+      class="btn {{(!email || submitting) ? 'btn--disabled' : ''}}"
+      bindtap="onSendCode"
+    >
+      {{submitting ? "Sending..." : "Send code"}}
+    </view>
+  </block>
+
+  <block tt:else>
+    <view class="login__field">
+      <input
+        class="field"
+        type="number"
+        placeholder="123456"
+        value="{{code}}"
+        bindinput="onCodeInput"
+        maxlength="6"
+        confirm-type="done"
+        bindconfirm="onVerify"
+        disabled="{{submitting}}"
+      />
+      <view tt:if="{{error}}" class="error">{{error}}</view>
+    </view>
+    <view
+      class="btn {{(!code || submitting) ? 'btn--disabled' : ''}}"
+      bindtap="onVerify"
+    >
+      {{submitting ? "Verifying..." : "Verify"}}
+    </view>
+    <view class="btn btn--ghost login__back" bindtap="onBack">
+      Use a different email
+    </view>
+  </block>
+</view>

@@ -1,0 +1,9 @@
+{
+  "desc": "Sitemap for Feishu mini program search indexing. Reference: https://open.feishu.cn/document/uYjL24iN/uMTN0YjLzUDN24yM1QjN",
+  "rules": [
+    {
+      "action": "allow",
+      "page": "*"
+    }
+  ]
+}

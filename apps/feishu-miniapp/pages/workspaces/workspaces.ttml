@@ -1,0 +1,31 @@
+<view class="container">
+  <view class="ws__header">
+    <view class="ws__title">Choose a workspace</view>
+    <view class="ws__signout" bindtap="onSignOut">Sign out</view>
+  </view>
+
+  <view tt:if="{{loading && !workspaces.length}}" class="spinner">Loading...</view>
+  <view tt:elif="{{error}}" class="empty">{{error}}</view>
+  <view tt:elif="{{!workspaces.length}}" class="empty">
+    You don't belong to any workspace yet.
+  </view>
+
+  <view tt:else class="ws__list">
+    <view
+      tt:for="{{workspaces}}"
+      tt:key="id"
+      class="ws__item card"
+      bindtap="onPick"
+      data-slug="{{item.slug}}"
+      data-id="{{item.id}}"
+      data-name="{{item.name}}"
+    >
+      <view class="ws__avatar">{{item.initial}}</view>
+      <view class="ws__meta">
+        <view class="ws__name">{{item.name || item.slug}}</view>
+        <view class="ws__slug muted">@{{item.slug}}</view>
+      </view>
+      <view class="ws__chevron">›</view>
+    </view>
+  </view>
+</view>
