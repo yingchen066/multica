@@ -523,15 +523,57 @@ func (h *Handler) HandleAutopilotWebhook(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 11. Dispatch synchronously. DispatchAutopilot publishes WS events,
-	//     persists trigger_payload on autopilot_run, runs the admission
-	//     check (offline runtime → skipped), and bumps last_run_at.
+	// 11a. Run trigger-level precheck. Webhook stdin = the normalised
+	//      envelope bytes we just persisted, so the script sees the
+	//      same shape the agent would have. When precheck rejects, we
+	//      record a skipped run and finalise the delivery as dispatched
+	//      (the delivery layer is about HTTP receipt, not autopilot
+	//      verdict — see PR #2774). The webhook caller gets a 200 with
+	//      status=skipped + the run_id so they can debug.
+	precheckOutcome := h.AutopilotService.EvaluatePrecheck(r.Context(), trigRow.PrecheckKind, trigRow.PrecheckConfig, envelopeBytes)
+	if !precheckOutcome.Pass {
+		skippedRun, recErr := h.AutopilotService.RecordPrecheckSkippedRun(r.Context(), autopilot, trigRow.ID, "webhook", precheckOutcome.SkipReason, precheckOutcome.AuditPayload)
+		if recErr != nil {
+			slog.Warn("webhook precheck: failed to record skipped run",
+				"trigger_id", uuidToString(trigRow.ID),
+				"autopilot_id", uuidToString(autopilot.ID),
+				"error", recErr,
+			)
+			respBody := map[string]any{"error": "failed to record precheck skip"}
+			h.finaliseDeliveryTerminal(r, delivery.ID, deliveryStatusFailed, http.StatusInternalServerError, respBody, recErr.Error())
+			writeJSON(w, http.StatusInternalServerError, respBody)
+			return
+		}
+		// Touch last_fired_at on the precheck-skip path too — from the
+		// scheduler / UI's perspective the trigger DID fire (we ran the
+		// precheck), we just chose not to dispatch the autopilot.
+		if err := h.Queries.TouchAutopilotTriggerFiredAt(r.Context(), trigRow.ID); err != nil {
+			slog.Warn("webhook: failed to touch last_fired_at after precheck skip",
+				"trigger_id", uuidToString(trigRow.ID), "error", err)
+		}
+		respBody := map[string]any{
+			"status":      "skipped",
+			"delivery_id": uuidToString(delivery.ID),
+			"run_id":      uuidToString(skippedRun.ID),
+			"reason":      precheckOutcome.SkipReason,
+		}
+		h.finaliseDeliveryWithRun(r, delivery.ID, deliveryStatusDispatched, skippedRun.ID, http.StatusOK, respBody)
+		writeJSON(w, http.StatusOK, respBody)
+		return
+	}
+
+	// 11b. Dispatch synchronously. DispatchAutopilot publishes WS events,
+	//      persists trigger_payload on autopilot_run, runs the admission
+	//      check (offline runtime → skipped), and bumps last_run_at. The
+	//      payload we pass on is the precheck's DispatchPayload — for
+	//      kind=shell this wraps the script's stdout, for kind=none it
+	//      is the envelope bytes unchanged.
 	run, err := h.AutopilotService.DispatchAutopilot(
 		r.Context(),
 		autopilot,
 		trigRow.ID,
 		"webhook",
-		envelopeBytes,
+		precheckOutcome.DispatchPayload,
 	)
 	if err != nil {
 		slog.Warn("webhook dispatch failed",

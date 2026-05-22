@@ -16,7 +16,7 @@ func TestAutopilotRunOnlyTaskTerminalEventsUpdateRun(t *testing.T) {
 	queries := db.New(testPool)
 	bus := events.New()
 	taskSvc := service.NewTaskService(queries, testPool, nil, bus)
-	autopilotSvc := service.NewAutopilotService(queries, testPool, bus, taskSvc)
+	autopilotSvc := service.NewAutopilotService(queries, testPool, bus, taskSvc, nil)
 	registerAutopilotListeners(bus, autopilotSvc)
 
 	var agentID string
@@ -132,7 +132,7 @@ func TestAutopilotDispatchSkipsWhenRuntimeOffline(t *testing.T) {
 	queries := db.New(testPool)
 	bus := events.New()
 	taskSvc := service.NewTaskService(queries, testPool, nil, bus)
-	autopilotSvc := service.NewAutopilotService(queries, testPool, bus, taskSvc)
+	autopilotSvc := service.NewAutopilotService(queries, testPool, bus, taskSvc, nil)
 
 	// Spin up a dedicated runtime + agent so we can flip the runtime to
 	// offline without affecting the shared fixture used by other tests.
@@ -239,7 +239,7 @@ func TestManualTriggerDoesNotErrorOnPostAdmissionSkip(t *testing.T) {
 	queries := db.New(testPool)
 	bus := events.New()
 	taskSvc := service.NewTaskService(queries, testPool, nil, bus)
-	autopilotSvc := service.NewAutopilotService(queries, testPool, bus, taskSvc)
+	autopilotSvc := service.NewAutopilotService(queries, testPool, bus, taskSvc, nil)
 
 	var runtimeID, agentID string
 	if err := testPool.QueryRow(ctx, `

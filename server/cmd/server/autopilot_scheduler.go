@@ -92,8 +92,31 @@ func tickScheduledAutopilots(ctx context.Context, queries *db.Queries, svc *serv
 			continue
 		}
 
-		// Dispatch the autopilot run.
-		if _, err := svc.DispatchAutopilot(ctx, autopilot, t.ID, "schedule", nil); err != nil {
+		// Run the trigger-level precheck (if any) before reaching the
+		// agent. Schedule triggers pass nil stdin — there is no
+		// upstream payload to feed in (the trigger fires on a cron
+		// clock, not in response to an event). When precheck rejects,
+		// we record a skipped run and move on; the trigger's
+		// next_run_at still advances below so the next tick fires on
+		// schedule.
+		outcome := svc.EvaluatePrecheck(ctx, t.PrecheckKind, t.PrecheckConfig, nil)
+		if !outcome.Pass {
+			if _, err := svc.RecordPrecheckSkippedRun(ctx, autopilot, t.ID, "schedule", outcome.SkipReason, outcome.AuditPayload); err != nil {
+				slog.Warn("autopilot scheduler: failed to record precheck skip",
+					"autopilot_id", util.UUIDToString(autopilot.ID),
+					"trigger_id", util.UUIDToString(t.ID),
+					"error", err,
+				)
+			}
+			advanceNextRun(ctx, queries, t)
+			continue
+		}
+
+		// Precheck passed (or there was none). Dispatch the run,
+		// passing the precheck's DispatchPayload as the upstream
+		// payload — for kind=shell this is the wrapped stdout, for
+		// kind=none it is the nil we sent in.
+		if _, err := svc.DispatchAutopilot(ctx, autopilot, t.ID, "schedule", outcome.DispatchPayload); err != nil {
 			slog.Warn("autopilot scheduler: dispatch failed",
 				"autopilot_id", util.UUIDToString(autopilot.ID),
 				"trigger_id", util.UUIDToString(t.ID),

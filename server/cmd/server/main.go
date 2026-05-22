@@ -17,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/handler"
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
+	"github.com/multica-ai/multica/server/internal/precheck"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -300,7 +301,12 @@ func main() {
 	autopilotCtx, autopilotCancel := context.WithCancel(context.Background())
 	taskSvc := service.NewTaskService(queries, pool, hub, bus, daemonWakeup)
 	taskSvc.Analytics = analyticsClient
-	autopilotSvc := service.NewAutopilotService(queries, pool, bus, taskSvc)
+	// The scheduler / event-listener paths use their own AutopilotService
+	// instance (separate from handler.New's). Both must agree on the
+	// precheck policy or a precheck disabled in the HTTP request layer
+	// could still fire from the scheduler tick. Read the same env vars
+	// the handler does — single source of truth lives in router.go.
+	autopilotSvc := service.NewAutopilotService(queries, pool, bus, taskSvc, precheck.NewEvaluator(precheckConfigFromEnv()))
 	registerAutopilotListeners(bus, autopilotSvc)
 
 	// Construct a LivenessStore that mirrors the one wired into the HTTP

@@ -21,6 +21,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/precheck"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -73,6 +74,14 @@ type Config struct {
 	// return 503 instead of attempting to dial a hard-coded private service.
 	CloudRuntimeFleetURL     string
 	CloudRuntimeFleetTimeout time.Duration
+	// Precheck is the server-wide policy for trigger-level prechecks
+	// (autopilot_trigger.precheck_kind). Snapshotted at startup from
+	// MULTICA_ALLOW_SERVER_SHELL_PRECHECK and friends — see
+	// router.go and the precheck package doc comment for the full
+	// threat model. Zero value (AllowServerShell=false) means the
+	// shell kind is rejected at both create-time and run-time, which
+	// is the right default for any non-single-tenant deployment.
+	Precheck precheck.Config
 }
 
 type cloudRuntimeProxy interface {
@@ -125,6 +134,14 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 
 	taskSvc := service.NewTaskService(queries, txStarter, hub, bus, daemonHub)
 	taskSvc.Analytics = analyticsClient
+	precheckCfg := cfg.Precheck
+	if precheckCfg == (precheck.Config{}) {
+		// Zero value means the caller didn't set it (test harnesses,
+		// embedded use). Fall back to DefaultConfig so the evaluator
+		// still rejects the shell kind cleanly instead of panicking
+		// on missing timeouts.
+		precheckCfg = precheck.DefaultConfig()
+	}
 	return &Handler{
 		Queries:               queries,
 		DB:                    executor,
@@ -133,7 +150,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		DaemonHub:             daemonHub,
 		Bus:                   bus,
 		TaskService:           taskSvc,
-		AutopilotService:      service.NewAutopilotService(queries, txStarter, bus, taskSvc),
+		AutopilotService:      service.NewAutopilotService(queries, txStarter, bus, taskSvc, precheck.NewEvaluator(precheckCfg)),
 		EmailService:          emailService,
 		UpdateStore:           NewInMemoryUpdateStore(),
 		ModelListStore:        NewInMemoryModelListStore(),

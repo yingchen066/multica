@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/precheck"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -29,10 +30,20 @@ type AutopilotService struct {
 	TxStarter TxStarter
 	Bus       *events.Bus
 	TaskSvc   *TaskService
+	// Precheck evaluates trigger-level precheck scripts. Nil-safe: a
+	// nil evaluator means "no precheck infrastructure wired"; the
+	// EvaluatePrecheck method below treats that as "kind=none for
+	// every trigger" so old construction paths (tests, embedded
+	// scenarios) keep working without changes.
+	Precheck *precheck.Evaluator
 }
 
-func NewAutopilotService(q *db.Queries, tx TxStarter, bus *events.Bus, taskSvc *TaskService) *AutopilotService {
-	return &AutopilotService{Queries: q, TxStarter: tx, Bus: bus, TaskSvc: taskSvc}
+// NewAutopilotService wires the service with an injected precheck
+// evaluator. Pass nil for unit tests that don't care about prechecks —
+// EvaluatePrecheck no-ops cleanly. Production wires the evaluator from
+// router.go with env-derived Config.
+func NewAutopilotService(q *db.Queries, tx TxStarter, bus *events.Bus, taskSvc *TaskService, pre *precheck.Evaluator) *AutopilotService {
+	return &AutopilotService{Queries: q, TxStarter: tx, Bus: bus, TaskSvc: taskSvc, Precheck: pre}
 }
 
 // DispatchAutopilot is the core execution entry point.
@@ -689,6 +700,68 @@ func (s *AutopilotService) recordSkippedRun(
 
 	s.publishRunDone(util.UUIDToString(autopilot.WorkspaceID), run, "skipped")
 	return &run, nil
+}
+
+// EvaluatePrecheck runs the trigger-level precheck (if any) and returns
+// an Outcome the caller acts on. The split — caller asks first, then
+// calls DispatchAutopilot OR RecordPrecheckSkippedRun based on
+// outcome.Pass — keeps DispatchAutopilot's signature stable for the
+// manual-trigger path (which has no trigger row and thus no precheck)
+// and lets the scheduler / webhook handler thread the upstream payload
+// (nil for schedule, webhook envelope bytes for webhook) into the
+// precheck's stdin.
+//
+// Nil-safe: when s.Precheck is nil (test constructors that didn't wire
+// an evaluator) the method returns a Pass=true outcome with stdin
+// unchanged. This matches the kind='none' contract — code paths that
+// never opted into a precheck behave identically before and after this
+// commit.
+//
+// On a hard evaluator error (unknown kind, malformed config) the
+// outcome is Pass=false with a SkipReason that prefixes "precheck
+// error". This is deliberate: we never let a malformed precheck row
+// run the autopilot unconditionally — "fail open to dispatch" would
+// burn the very tokens the precheck was meant to save.
+func (s *AutopilotService) EvaluatePrecheck(
+	ctx context.Context,
+	precheckKind string,
+	precheckConfig []byte,
+	stdin []byte,
+) precheck.Outcome {
+	if s.Precheck == nil {
+		return precheck.Outcome{Pass: true, DispatchPayload: stdin}
+	}
+	outcome, err := s.Precheck.Evaluate(ctx, precheckKind, precheckConfig, stdin)
+	if err != nil {
+		slog.Warn("autopilot precheck: hard evaluator error",
+			"kind", precheckKind, "error", err)
+		return precheck.Outcome{
+			Pass:       false,
+			SkipReason: fmt.Sprintf("precheck error: %v", err),
+		}
+	}
+	return outcome
+}
+
+// RecordPrecheckSkippedRun creates the skipped autopilot_run for a
+// precheck that rejected its trigger. Thin wrapper over recordSkippedRun
+// — exposed publicly so the scheduler tick and the webhook handler can
+// record the skip without each having to know about
+// CreateAutopilotRunParams + the dual-write skip pattern.
+//
+// auditPayload is stored on autopilot_run.trigger_payload so the
+// run-detail UI can show what the precheck returned (stdout/stderr/
+// exit_code) even though we never dispatched the run. Pass nil when
+// there's nothing to show (kind=none can never reach a skip path).
+func (s *AutopilotService) RecordPrecheckSkippedRun(
+	ctx context.Context,
+	autopilot db.Autopilot,
+	triggerID pgtype.UUID,
+	source string,
+	reason string,
+	auditPayload []byte,
+) (*db.AutopilotRun, error) {
+	return s.recordSkippedRun(ctx, autopilot, triggerID, source, auditPayload, reason)
 }
 
 func (s *AutopilotService) publishRunDone(workspaceID string, run db.AutopilotRun, status string) {

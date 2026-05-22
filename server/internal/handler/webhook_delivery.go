@@ -296,12 +296,42 @@ func (h *Handler) ReplayAutopilotDelivery(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// Re-run the trigger's precheck on replay. Replays explicitly want
+	// "what would happen if we received this webhook again now" —
+	// silently skipping the precheck would be misleading the operator
+	// who clicked Replay. precheck_kind / precheck_config may have
+	// changed since the original delivery; we honour the *current*
+	// values, matching the HandleAutopilotWebhook entry point.
+	precheckOutcome := h.AutopilotService.EvaluatePrecheck(r.Context(), trigRow.PrecheckKind, trigRow.PrecheckConfig, envelopeBytes)
+	if !precheckOutcome.Pass {
+		skippedRun, recErr := h.AutopilotService.RecordPrecheckSkippedRun(r.Context(), autopilot, trigRow.ID, "webhook", precheckOutcome.SkipReason, precheckOutcome.AuditPayload)
+		if recErr != nil {
+			respBody := map[string]any{"error": "failed to record precheck skip"}
+			h.finaliseDeliveryTerminal(r, replay.ID, deliveryStatusFailed, http.StatusInternalServerError, respBody, recErr.Error())
+			writeError(w, http.StatusInternalServerError, recErr.Error())
+			return
+		}
+		if err := h.Queries.TouchAutopilotTriggerFiredAt(r.Context(), trigRow.ID); err != nil {
+			slog.Warn("replay: failed to touch last_fired_at after precheck skip",
+				"trigger_id", uuidToString(trigRow.ID), "error", err)
+		}
+		respBody := map[string]any{
+			"status":      "skipped",
+			"delivery_id": uuidToString(replay.ID),
+			"run_id":      uuidToString(skippedRun.ID),
+			"reason":      precheckOutcome.SkipReason,
+		}
+		h.finaliseDeliveryWithRun(r, replay.ID, deliveryStatusDispatched, skippedRun.ID, http.StatusOK, respBody)
+		writeJSON(w, http.StatusOK, respBody)
+		return
+	}
+
 	run, dispatchErr := h.AutopilotService.DispatchAutopilot(
 		r.Context(),
 		autopilot,
 		trigRow.ID,
 		"webhook",
-		envelopeBytes,
+		precheckOutcome.DispatchPayload,
 	)
 	if dispatchErr != nil {
 		respBody := map[string]any{"error": "failed to dispatch autopilot"}

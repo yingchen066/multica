@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/handler"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/precheck"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -138,6 +140,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		TrustedProxies:           parseTrustedProxies(os.Getenv("MULTICA_TRUSTED_PROXIES")),
 		CloudRuntimeFleetURL:     cloudRuntimeFleetURLFromEnv(),
 		CloudRuntimeFleetTimeout: envDuration("MULTICA_CLOUD_FLEET_TIMEOUT", 35*time.Second),
+		Precheck:                 precheckConfigFromEnv(),
 	}
 	h := handler.New(queries, pool, hub, bus, emailSvc, store, cfSigner, analyticsClient, signupConfig, daemonHub)
 	if opts.DaemonWakeup != nil {
@@ -751,4 +754,63 @@ func cloudRuntimeFleetURLFromEnv() string {
 		return url
 	}
 	return strings.TrimSpace(os.Getenv("MULTICA_FLEET_URL"))
+}
+
+// precheckConfigFromEnv assembles the server's precheck policy from env
+// vars. Reads MULTICA_ALLOW_SERVER_SHELL_PRECHECK as the hard opt-in
+// gate (defaults off), and per-execution caps from
+// MULTICA_PRECHECK_{DEFAULT_TIMEOUT,MAX_TIMEOUT,MAX_OUTPUT_BYTES} —
+// callers don't normally set those; they exist so an operator who hits
+// a 5s default for a slow precheck endpoint can raise the ceiling
+// without forking the binary. Reading happens once at startup; see the
+// Config doc comment for the "no live revocation" rationale.
+func precheckConfigFromEnv() precheck.Config {
+	cfg := precheck.DefaultConfig()
+	cfg.AllowServerShell = boolFromEnv("MULTICA_ALLOW_SERVER_SHELL_PRECHECK", false)
+	if d := envDuration("MULTICA_PRECHECK_DEFAULT_TIMEOUT", 0); d > 0 {
+		cfg.DefaultTimeout = d
+	}
+	if d := envDuration("MULTICA_PRECHECK_MAX_TIMEOUT", 0); d > 0 {
+		cfg.MaxTimeout = d
+	}
+	if n := intFromEnv("MULTICA_PRECHECK_MAX_OUTPUT_BYTES", 0); n > 0 {
+		cfg.MaxOutputBytes = int64(n)
+	}
+	// Surface the on/off state at startup so operators can confirm
+	// from the boot log whether they got the deployment they intended.
+	// Only mention "ON" once — printing on every cfg refresh would
+	// just noise up the logs.
+	if cfg.AllowServerShell {
+		slog.Warn("MULTICA_ALLOW_SERVER_SHELL_PRECHECK=1: shell prechecks ENABLED. " +
+			"This is NOT a sandbox — any workspace admin can run arbitrary " +
+			"commands as the server user. Recommended only for single-tenant " +
+			"self-hosted deployments where this trust model is acceptable.")
+	}
+	return cfg
+}
+
+func boolFromEnv(name string, fallback bool) bool {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return fallback
+	}
+	switch strings.ToLower(v) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	}
+	return fallback
+}
+
+func intFromEnv(name string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return fallback
+	}
+	return n
 }
