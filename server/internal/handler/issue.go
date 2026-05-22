@@ -2266,6 +2266,10 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	// fails best-effort.
 	if statusChanged {
 		h.notifyParentOfChildDone(r.Context(), prevIssue, issue)
+		// Auto-update the assigned agent's memory when the issue moves
+		// into `done`. The helper guards on the transition + agent
+		// assignee and fails best-effort.
+		h.recordAgentMemoryOnIssueDone(r.Context(), prevIssue, issue)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
@@ -2687,6 +2691,7 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		// (MUL-2538). Best-effort; failure does not abort the batch.
 		if statusChanged {
 			h.notifyParentOfChildDone(r.Context(), prevIssue, issue)
+			h.recordAgentMemoryOnIssueDone(r.Context(), prevIssue, issue)
 		}
 
 		updated++

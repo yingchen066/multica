@@ -1,0 +1,18 @@
+-- Per-agent memory: a JSONB array of entries appended whenever an issue
+-- the agent is assigned to transitions into `done`. Each entry records
+-- what the agent finished so the agent (and the UI) can refer back to
+-- prior work — the "what did I do" surface that complements the
+-- forward-looking `instructions` field.
+--
+-- Stored as a JSONB array so appends are atomic via jsonb operators
+-- (see AppendAgentMemory in agent.sql) and the column can be queried
+-- with the JSONB path operators without a separate child table.
+--
+-- Entry shape (informal, enforced at the handler layer):
+--   { "issue_id": uuid, "issue_identifier": "MUL-123", "title": "...",
+--     "completed_at": iso8601, "summary": "..." }
+--
+-- The column is NOT NULL with a default of `[]` so existing rows
+-- backfill cleanly and the handler never has to disambiguate NULL from
+-- "no memories yet".
+ALTER TABLE agent ADD COLUMN memory JSONB NOT NULL DEFAULT '[]'::jsonb;

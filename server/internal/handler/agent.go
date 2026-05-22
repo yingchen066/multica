@@ -53,10 +53,27 @@ type AgentResponse struct {
 	ThinkingLevel string              `json:"thinking_level"`
 	OwnerID       *string             `json:"owner_id"`
 	Skills        []AgentSkillSummary `json:"skills"`
-	CreatedAt     string              `json:"created_at"`
-	UpdatedAt     string              `json:"updated_at"`
-	ArchivedAt    *string             `json:"archived_at"`
-	ArchivedBy    *string             `json:"archived_by"`
+	// Memory is the agent's auto-curated record of completed work. Entries
+	// are appended by the issue-update path when an assigned issue transitions
+	// into `done`; see recordAgentMemoryOnIssueDone in issue_agent_memory.go.
+	// Empty slice (never nil) so JSON consumers always see `[]`.
+	Memory     []AgentMemoryEntry `json:"memory"`
+	CreatedAt  string             `json:"created_at"`
+	UpdatedAt  string             `json:"updated_at"`
+	ArchivedAt *string            `json:"archived_at"`
+	ArchivedBy *string            `json:"archived_by"`
+}
+
+// AgentMemoryEntry is the JSON wire shape of one memory record. The
+// canonical store is the JSONB array on the agent row; this struct
+// mirrors that shape for HTTP/WebSocket transport. Keys are snake_case
+// to match the rest of the API.
+type AgentMemoryEntry struct {
+	IssueID         string `json:"issue_id"`
+	IssueIdentifier string `json:"issue_identifier"`
+	Title           string `json:"title"`
+	CompletedAt     string `json:"completed_at"`
+	Summary         string `json:"summary,omitempty"`
 }
 
 func agentToResponse(a db.Agent) AgentResponse {
@@ -93,6 +110,14 @@ func agentToResponse(a db.Agent) AgentResponse {
 		mcpConfig = json.RawMessage(a.McpConfig)
 	}
 
+	memory := []AgentMemoryEntry{}
+	if a.Memory != nil {
+		if err := json.Unmarshal(a.Memory, &memory); err != nil {
+			slog.Warn("failed to unmarshal agent memory", "agent_id", uuidToString(a.ID), "error", err)
+			memory = []AgentMemoryEntry{}
+		}
+	}
+
 	return AgentResponse{
 		ID:                 uuidToString(a.ID),
 		WorkspaceID:        uuidToString(a.WorkspaceID),
@@ -113,6 +138,7 @@ func agentToResponse(a db.Agent) AgentResponse {
 		ThinkingLevel:      a.ThinkingLevel.String,
 		OwnerID:            uuidToPtr(a.OwnerID),
 		Skills:             []AgentSkillSummary{},
+		Memory:             memory,
 		CreatedAt:          timestampToString(a.CreatedAt),
 		UpdatedAt:          timestampToString(a.UpdatedAt),
 		ArchivedAt:         timestampToPtr(a.ArchivedAt),

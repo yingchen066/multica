@@ -1,6 +1,7 @@
 export type { Issue, IssueStatus, IssuePriority, IssueAssigneeType, IssueMetadata, IssueMetadataValue, IssueReaction } from "./issue";
 export type {
   Agent,
+  AgentMemoryEntry,
   AgentStatus,
   AgentRuntimeMode,
   AgentVisibility,

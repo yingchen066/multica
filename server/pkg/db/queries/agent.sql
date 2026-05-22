@@ -45,6 +45,24 @@ UPDATE agent SET
 WHERE id = $1
 RETURNING *;
 
+-- name: AppendAgentMemory :one
+-- Atomically appends a single JSONB entry to the agent's `memory` array.
+-- The caller marshals the entry to JSON and passes it as `$2`; using
+-- jsonb_insert keeps the operation idempotency-friendly under concurrent
+-- updates (two parallel appends won't clobber each other the way a
+-- read-modify-write through UpdateAgent would).
+UPDATE agent SET memory = memory || sqlc.arg('entry')::jsonb, updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: ClearAgentMemory :one
+-- Resets the memory array to []. Reserved for tests and the eventual
+-- "wipe memory" admin action; UpdateAgent's COALESCE pattern can't reach
+-- this state because passing NULL means "no change".
+UPDATE agent SET memory = '[]'::jsonb, updated_at = now()
+WHERE id = $1
+RETURNING *;
+
 -- name: ClearAgentThinkingLevel :one
 -- Explicit NULL-clear for thinking_level. COALESCE-based UpdateAgent cannot
 -- set the column back to NULL, so the API layer routes "user picked Default"

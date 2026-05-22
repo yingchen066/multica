@@ -187,6 +187,7 @@
   "tabs": {
     "activity": "动态",
     "tasks": "task",
+    "memory": "记忆",
     "instructions": "指令",
     "skills": "skill",
     "environment": "环境变量",
@@ -195,6 +196,13 @@
     "discard_dialog_description": "当前 tab 有未保存的修改，离开会丢弃这些修改。",
     "discard_keep": "继续编辑",
     "discard_confirm": "放弃修改"
+  },
+  "memory": {
+    "intro": "这个智能体完成的工作——当分配给它的 issue 被标记为 Done 时自动记录。",
+    "count": "{{count}} 条记录",
+    "completed_prefix": "完成于",
+    "empty_title": "暂无记忆",
+    "empty_hint": "当分配给这个智能体的 issue 被标记为 Done 时，会记录在这里。"
   },
   "create_dialog": {
     "title_create": "创建智能体",

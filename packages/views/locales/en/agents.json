@@ -191,6 +191,7 @@
   "tabs": {
     "activity": "Activity",
     "tasks": "Tasks",
+    "memory": "Memory",
     "instructions": "Instructions",
     "skills": "Skills",
     "environment": "Environment",
@@ -199,6 +200,13 @@
     "discard_dialog_description": "You have unsaved changes in this tab. Leaving now will discard them.",
     "discard_keep": "Keep editing",
     "discard_confirm": "Discard changes"
+  },
+  "memory": {
+    "intro": "What this agent has finished — auto-recorded when an assigned issue moves to Done.",
+    "count": "{{count}} entries",
+    "completed_prefix": "Completed",
+    "empty_title": "No memories yet",
+    "empty_hint": "When an issue assigned to this agent is marked Done, it's recorded here."
   },
   "create_dialog": {
     "title_create": "Create Agent",

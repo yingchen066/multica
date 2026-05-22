@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   Activity,
   BookOpenText,
+  Brain,
   FileText,
   KeyRound,
   ListTodo,
@@ -22,6 +23,7 @@ import {
 } from "@multica/ui/components/ui/alert-dialog";
 import { ActivityTab } from "./tabs/activity-tab";
 import { InstructionsTab } from "./tabs/instructions-tab";
+import { MemoryTab } from "./tabs/memory-tab";
 import { SkillsTab } from "./tabs/skills-tab";
 import { EnvTab } from "./tabs/env-tab";
 import { CustomArgsTab } from "./tabs/custom-args-tab";
@@ -31,14 +33,16 @@ import { useT } from "../../i18n";
 type DetailTab =
   | "activity"
   | "tasks"
+  | "memory"
   | "instructions"
   | "skills"
   | "env"
   | "custom_args";
 
-const TAB_LABEL_KEY: Record<DetailTab, "activity" | "tasks" | "instructions" | "skills" | "environment" | "custom_args"> = {
+const TAB_LABEL_KEY: Record<DetailTab, "activity" | "tasks" | "memory" | "instructions" | "skills" | "environment" | "custom_args"> = {
   activity: "activity",
   tasks: "tasks",
+  memory: "memory",
   instructions: "instructions",
   skills: "skills",
   env: "environment",
@@ -51,6 +55,10 @@ const detailTabs: {
 }[] = [
   { id: "activity", icon: Activity },
   { id: "tasks", icon: ListTodo },
+  // Memory sits next to Tasks because both are issue-anchored surfaces:
+  // Tasks is "what's open", Memory is "what's done". Putting it before
+  // Instructions/Skills keeps the read-only diagnostic group together.
+  { id: "memory", icon: Brain },
   { id: "instructions", icon: FileText },
   { id: "skills", icon: BookOpenText },
   { id: "env", icon: KeyRound },
@@ -152,6 +160,11 @@ export function AgentOverviewPane({
           <div className="flex h-full min-h-[520px] flex-col">
             <ActorIssuesPanel actorType="agent" actorId={agent.id} />
           </div>
+        )}
+        {activeTab === "memory" && (
+          <TabContent>
+            <MemoryTab agent={agent} />
+          </TabContent>
         )}
         {activeTab === "instructions" && (
           <TabContent>

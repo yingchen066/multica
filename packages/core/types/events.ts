@@ -1,5 +1,5 @@
 import type { Issue, IssueMetadata, IssueReaction } from "./issue";
-import type { Agent } from "./agent";
+import type { Agent, AgentMemoryEntry } from "./agent";
 import type { InboxItem } from "./inbox";
 import type { Comment, Reaction } from "./comment";
 import type { TimelineEntry } from "./activity";
@@ -21,6 +21,7 @@ export type WSEventType =
   | "agent:created"
   | "agent:archived"
   | "agent:restored"
+  | "agent:memory_updated"
   | "task:queued"
   | "task:dispatch"
   | "task:progress"
@@ -122,6 +123,18 @@ export interface AgentArchivedPayload {
 
 export interface AgentRestoredPayload {
   agent: Agent;
+}
+
+/**
+ * Fired when the backend appends a memory entry to an agent after a
+ * `done` transition on an assigned issue. The full agent row is
+ * included so clients can replace their cached entry without a refetch;
+ * `entry` is the single appended record (handy for toast / inline UI
+ * that wants to highlight the new addition).
+ */
+export interface AgentMemoryUpdatedPayload {
+  agent: Agent;
+  entry: AgentMemoryEntry;
 }
 
 export interface InboxNewPayload {
@@ -383,6 +396,7 @@ export interface WSEventPayloadMap {
   "agent:created": AgentCreatedPayload;
   "agent:archived": AgentArchivedPayload;
   "agent:restored": AgentRestoredPayload;
+  "agent:memory_updated": AgentMemoryUpdatedPayload;
   "task:queued": TaskQueuedPayload;
   "task:dispatch": TaskDispatchPayload;
   "task:completed": TaskCompletedPayload;

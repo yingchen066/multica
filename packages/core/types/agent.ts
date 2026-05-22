@@ -144,10 +144,33 @@ export interface Agent {
   thinking_level?: string;
   owner_id: string | null;
   skills: AgentSkillSummary[];
+  /**
+   * Auto-curated record of completed work. The backend appends an entry
+   * whenever an issue assigned to this agent transitions into `done`
+   * (see `server/internal/handler/issue_agent_memory.go`). Older backends
+   * that predate the column may omit the field — treat undefined as `[]`.
+   */
+  memory?: AgentMemoryEntry[];
   created_at: string;
   updated_at: string;
   archived_at: string | null;
   archived_by: string | null;
+}
+
+/**
+ * One record of completed work in an agent's auto-curated memory. The
+ * backend writes these on the issue status="done" transition; the
+ * frontend renders them on the agent detail page's Memory tab.
+ *
+ * `summary` is optional because issues with no description produce an
+ * entry that only carries the identifier + title.
+ */
+export interface AgentMemoryEntry {
+  issue_id: string;
+  issue_identifier: string;
+  title: string;
+  completed_at: string;
+  summary?: string;
 }
 
 /**
